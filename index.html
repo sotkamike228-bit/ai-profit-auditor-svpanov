@@ -235,6 +235,59 @@
     const fmt = (n) => new Intl.NumberFormat('ru-RU').format(n) + ' ₽';
     let lastReportText = '';
 
+    function localAudit(payload) {
+      const conv = Math.min(1, Math.max(0, payload.conversion_pct / 100));
+      const rep = Math.min(1, Math.max(0, payload.repeat_pct / 100));
+      const current_revenue = Math.round(payload.leads_per_month * conv * payload.avg_check * (1 + rep));
+      const new_conv = Math.min(1, conv + 0.05);
+      const new_rep = Math.min(1, rep + 0.20);
+      const potential_revenue = Math.round(payload.leads_per_month * new_conv * payload.avg_check * (1 + new_rep));
+      const missed_month = Math.max(0, potential_revenue - current_revenue);
+      const missed_year = missed_month * 12;
+
+      const lower = payload.niche.toLowerCase();
+      let levers, reactivation_message;
+      if (lower.includes('салон')) {
+        levers = [
+          'Внедрить напоминание за 21 день после визита с персональным окном записи.',
+          'Добавить допродажу ухода или абонемента на 3 визита на кассе (+15–20% к чеку).',
+          'Настроить авто-дожим заявок из мессенджеров в первые 5 минут после обращения.'
+        ];
+        reactivation_message = 'Здравствуйте! Давно не виделись в нашем салоне. На этой неделе освободилось несколько удобных окон к вашему мастеру, а для постоянных гостей подготовили приятный бонус к процедуре. Написать удобное время для записи?';
+      } else if (lower.includes('магазин')) {
+        levers = [
+          'Настроить автоматический возврат брошенных корзин через 2 часа и 24 часа.',
+          'Собрать комплекты «основной товар + аксессуар» со скидкой 10% для роста среднего чека.',
+          'Запустить триггерную рассылку по базе покупателей через 30 дней после заказа.'
+        ];
+        reactivation_message = 'Привет! Вы заказывали у нас ранее — сейчас привезли новую партию и собрали готовые наборы со скидкой 10% для постоянных клиентов. Отправить подборку?';
+      } else if (lower.includes('услуг')) {
+        levers = [
+          'Внедрить быстрый аудит/расчёт за 15 минут вместо сухого прайса на первом касании.',
+          'Предлагать пакетное сопровождение или сервисную поддержку после разовой сделки.',
+          'Возвращать «уснувших» клиентов коротким кейсом с измеримым результатом.'
+        ];
+        reactivation_message = 'Добрый день! Мы недавно обновили формат работы и освободили 2 слота на бесплатный экспресс-разбор вашей задачи. Если вопрос ещё актуален, могу скинуть детали.';
+      } else {
+        levers = [
+          `Ускорить первый ответ на заявку в нише «${payload.niche}» до 5 минут с помощью авто-брифа.`,
+          'Добавить второй тариф/допродажу сопутствующей услуги на этапе оплаты.',
+          'Запустить ежемесячное касание по старой базе с ограниченным спецпредложением.'
+        ];
+        reactivation_message = `Здравствуйте! Вы ранее интересовались нашими услугами (${payload.niche}). Сейчас подготовили обновлённое предложение для постоянных клиентов с бонусом при бронировании на этой неделе. Актуально посмотреть?`;
+      }
+
+      return {
+        niche: payload.niche,
+        current_revenue,
+        potential_revenue,
+        missed_month,
+        missed_year,
+        levers,
+        reactivation_message
+      };
+    }
+
     async function calculateAudit() {
       const payload = {
         niche: document.getElementById('niche').value.trim() || 'Услуги',
@@ -244,12 +297,18 @@
         repeat_pct: Number(document.getElementById('repeat').value) || 10,
       };
 
-      const res = await fetch('/api/audit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
+      let data;
+      try {
+        const res = await fetch('/api/audit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('API unavailable');
+        data = await res.json();
+      } catch (e) {
+        data = localAudit(payload);
+      }
 
       document.getElementById('curRev').textContent = fmt(data.current_revenue);
       document.getElementById('potRev').textContent = fmt(data.potential_revenue);
